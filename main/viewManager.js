@@ -12,12 +12,29 @@ var insecureCertAllowlist = new WeakMap() // Session -> Set(origin)
 var globalLaunchRequests = 0
 var externalProtocolAutoOpenSetting = 'externalProtocolAutoOpen'
 
+// Some sites ship their own Electron/desktop app and mark parts of their UI with
+// -webkit-app-region: drag (e.g. the header on chatgpt.com). Electron applies draggable
+// regions from any WebContentsView to the native window, so those parts of the page become
+// the window caption: clicks are swallowed, dragging moves the window and double-clicking
+// maximizes it. Tab content must never control the window chrome, so drag regions are
+// disabled for every view. The CSS is inserted with user origin because pages that use
+// !important (chatgpt.com does) would otherwise win over an author-origin rule.
+const disablePageDragRegionsCSS = '* { -webkit-app-region: no-drag !important; }'
+
 function createWebContentsView (preferences, contents) {
   const view = new WebContentsView({ webPreferences: preferences, ...(contents ? { webContents: contents } : {}) })
   view.webContents.on('will-frame-navigate', function (event) {
     if (event.url?.startsWith('min:')) {
       event.preventDefault()
       console.warn('Blocked navigation to URL', event.url)
+    }
+  })
+  // the styles are per-document, so they need to be re-applied after every navigation
+  view.webContents.on('dom-ready', function () {
+    if (!view.webContents.isDestroyed()) {
+      view.webContents.insertCSS(disablePageDragRegionsCSS, { cssOrigin: 'user' }).catch(function (e) {
+        console.warn('failed to disable page drag regions', e)
+      })
     }
   })
   return view
@@ -258,7 +275,7 @@ function createView (existingViewId, id, webPreferences, boundsString, events) {
   // }
 
   let view
-  if (existingViewId) {
+  if (existingViewId && temporaryPopupViews[existingViewId]) {
     view = temporaryPopupViews[existingViewId]
     delete temporaryPopupViews[existingViewId]
 
@@ -266,6 +283,8 @@ function createView (existingViewId, id, webPreferences, boundsString, events) {
     view.setBackgroundColor('#fff')
     viewStateMap[id].loadedInitialURL = true
   } else {
+    // the popup view may already be gone (e.g. closed before the UI handled
+    // did-create-popup), so fall back to creating a fresh view
     view = createWebContentsView(viewPrefs)
   }
 
@@ -509,7 +528,8 @@ function createView (existingViewId, id, webPreferences, boundsString, events) {
 }
 
 function destroyView (id) {
-  if (!viewMap[id]) {
+  const view = viewMap[id]
+  if (!view) {
     return
   }
 
@@ -521,11 +541,18 @@ function destroyView (id) {
 
   windows.getAll().forEach(function (window) {
     if (windows.getState(window).selectedView === id) {
-      window.getContentView().removeChildView(viewMap[id])
+      window.getContentView().removeChildView(view)
       windows.getState(window).selectedView = null
     }
   })
-  viewMap[id].webContents.destroy()
+
+  // WebContentsView.webContents becomes undefined once the underlying
+  // webContents is destroyed (e.g. a window.open() popup closed by the page).
+  // Guard here so closing a window with such a tab doesn't throw
+  // "Cannot read properties of undefined (reading 'destroy')".
+  if (view.webContents && !view.webContents.isDestroyed()) {
+    view.webContents.destroy()
+  }
 
   delete viewMap[id]
   delete viewStateMap[id]
@@ -567,7 +594,7 @@ function setBounds (id, bounds) {
 function focusView (id) {
   // empty views can't be focused because they won't propogate keyboard events correctly, see https://github.com/minbrowser/min/issues/616
   // also, make sure the view exists, since it might not if the app is shutting down
-  if (viewMap[id] && (viewMap[id].webContents.getURL() !== '' || viewMap[id].webContents.isLoading())) {
+  if (viewMap[id]?.webContents && (viewMap[id].webContents.getURL() !== '' || viewMap[id].webContents.isLoading())) {
     viewMap[id].webContents.focus()
     return true
   } else if (getWindowFromViewContents(viewMap[id]?.webContents)) {
