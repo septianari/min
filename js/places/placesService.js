@@ -46,6 +46,7 @@ function addToHistoryCache (item) {
   }
   delete item.pageHTML
   delete item.searchIndex
+  delete item.extractedText // only needed in the database (full-text snippets), not in the in-memory cache
 
   item.searchTextCache = getSearchTextCache(item)
 
@@ -56,6 +57,7 @@ function addToHistoryCache (item) {
 function addOrUpdateHistoryCache (item) {
   delete item.pageHTML
   delete item.searchIndex
+  delete item.extractedText // only needed in the database (full-text snippets), not in the in-memory cache
 
   item.searchTextCache = getSearchTextCache(item)
 

@@ -17,34 +17,45 @@ const tabDiscarder = {
   checkAndDiscard: function () {
     const timeout = settings.get('tabDiscardTimeout') || tabDiscarder.discardTimeout
     const now = Date.now()
-    const allTasks = tasks.get()
+    const candidates = []
+    let liveViews = 0
 
-    allTasks.forEach(task => {
-      const tabList = task.tabs
-      const selectedTabId = tabList.getSelected()
+    tasks.forEach(task => {
+      const selectedTabId = task.tabs.getSelected()
+      // a task that is shown in any window (not only this one) keeps its selected tab
+      const isShown = !!task.selectedInWindow
 
-      // Only consider discarding if we have enough tabs
-      if (tabList.count() <= tabDiscarder.minTabCount) {
-        return
-      }
+      task.tabs.forEach(tab => {
+        if (!tab.hasWebContents) {
+          return
+        }
+        liveViews++
 
-      tabList.forEach(tab => {
-        // Don't discard the selected tab, tabs with audio, or tabs that already don't have webContents
-        if (tab.id === selectedTabId || tab.hasAudio || !tab.hasWebContents || !tab.url) {
+        if (isShown && tab.id === selectedTabId) {
           return
         }
 
-        // Don't discard internal pages as they are usually light and might have state we don't save
-        if (tab.url.startsWith('min://')) {
+        // Don't discard tabs with audio, empty tabs, or internal pages (light, and may have state we don't save)
+        if (tab.hasAudio || !tab.url || tab.url.startsWith('min://')) {
           return
         }
 
         if (now - tab.lastActivity > timeout) {
-          console.log('Discarding tab', tab.id, tab.url)
-          webviews.destroy(tab.id)
+          candidates.push(tab)
         }
       })
     })
+
+    // discard the longest-inactive tabs first, but always keep a minimum number of live views across all tasks
+    candidates.sort((a, b) => a.lastActivity - b.lastActivity)
+    for (const tab of candidates) {
+      if (liveViews <= tabDiscarder.minTabCount) {
+        break
+      }
+      console.log('Discarding tab', tab.id, tab.url)
+      webviews.destroy(tab.id)
+      liveViews--
+    }
   }
 }
 

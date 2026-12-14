@@ -116,6 +116,14 @@ class TaskList {
   setSelected (id, emit = true, onWindow=windowId) {
     for (var i = 0; i < this.tasks.length; i++) {
       if (this.tasks[i].selectedInWindow === onWindow) {
+        if (this.tasks[i].id !== id) {
+          // the tab being left was in use, so don't let the tab discarder treat it as stale
+          const prevTabId = this.tasks[i].tabs.getSelected()
+          if (prevTabId) {
+            // TabList.get() returns a copy, so use update() to change the real tab object
+            this.tasks[i].tabs.update(prevTabId, { lastActivity: Date.now() }, emit)
+          }
+        }
         this.tasks[i].selectedInWindow = null
       }
       if (this.tasks[i].id === id) {
