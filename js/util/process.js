@@ -12,8 +12,13 @@ let processPath = process.env.PATH
 
 // we need to locate the op binary in this directory on macOS - see https://github.com/minbrowser/min/issues/1028
 // normally, it is present in the path when running in development, but not when the app is launched after being packaged
-if (platformType === 'mac' && !processPath.includes('/usr/local/bin')) {
-  processPath += ':/usr/local/bin'
+// /opt/homebrew/bin is used by Homebrew on Apple Silicon, and /opt/local/bin by MacPorts - see https://github.com/minbrowser/min/issues/2745
+if (platformType === 'mac') {
+  ['/usr/local/bin', '/opt/homebrew/bin', '/opt/local/bin'].forEach(function (dir) {
+    if (!processPath.split(':').includes(dir)) {
+      processPath += ':' + dir
+    }
+  })
 }
 
 const customEnv = Object.assign({}, process.env, { PATH: processPath })
