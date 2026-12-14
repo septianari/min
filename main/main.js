@@ -508,6 +508,21 @@ ipc.on('request-tab-state', function(e) {
   getWindowWebContents(otherWindow).send('read-tab-state')
 })
 
+/* diagnosis memori sementara — uncomment blok berikut saat perlu mengukur penggunaan memori (mode development) */
+/*
+if (isDevelopmentMode) {
+  setInterval(() => {
+    const names = new Map(webContents.getAllWebContents().map(w => [w.getOSProcessId(), w.getURL().slice(0, 50)]))
+    // console.log(app.getAppMetrics()
+    //   .map(p => `${p.type} ${names.get(p.pid) || ''} ${(p.memory.workingSetSize / 1024).toFixed(0)}MB`)
+    //   .join(' | '))
+    console.log(app.getAppMetrics()
+      .map(p => `${p.type}${p.name ? ':' + p.name : ''} ${names.get(p.pid) || ''} private=${((p.memory.privateBytes || 0) / 1024).toFixed(0)}MB ws=${(p.memory.workingSetSize / 1024).toFixed(0)}MB`)
+      .join(' | '))
+  }, 60000)
+}
+*/
+
 /* places service */
 
 const placesPage = 'file://' + __dirname + '/js/places/placesService.html'
